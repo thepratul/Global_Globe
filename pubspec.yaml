@@ -1,0 +1,25 @@
+name: two_globes
+description: "Twoglobes Mobile App - IoT Device Management with Auth0 authentication"
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: '>=3.5.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  cupertino_icons: ^1.0.8
+  auth0_flutter: ^1.14.0
+  http: ^1.1.0
+  email_validator: ^2.1.17
+  shared_preferences: ^2.2.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+
