@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Mobile Preview Instructions</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .box {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #8C4BFF; }
+        .step {
+            background: #e3f2fd;
+            padding: 15px;
+            margin: 10px 0;
+            border-left: 4px solid #2196F3;
+            border-radius: 5px;
+        }
+        .code {
+            background: #263238;
+            color: #aed581;
+            padding: 10px;
+            border-radius: 5px;
+            font-family: monospace;
+            margin: 10px 0;
+        }
+        .status {
+            background: #4caf50;
+            color: white;
+            padding: 15px;
+            border-radius: 5px;
+            margin: 20px 0;
+        }
+        .link {
+            display: inline-block;
+            background: #8C4BFF;
+            color: white;
+            padding: 15px 30px;
+            text-decoration: none;
+            border-radius: 5px;
+            margin: 10px 0;
+            font-weight: bold;
+        }
+        .link:hover {
+            background: #7B3FE0;
+        }
+    </style>
+</head>
+<body>
+    <div class="box">
+        <h1>📱 Mobile Preview - Twoglobes App</h1>
+        
+        <div class="status">
+            ✅ App is running! Follow these steps to see mobile preview:
+        </div>
+
+        <div class="step">
+            <h3>Step 1: Open the App</h3>
+            <p>Click this link or go to: <strong>http://localhost:8080</strong></p>
+            <a href="http://localhost:8080" class="link" target="_blank">Open App Now</a>
+        </div>
+
+        <div class="step">
+            <h3>Step 2: Enable Mobile Device Emulation</h3>
+            <ol>
+                <li>Press <strong>F12</strong> to open Chrome DevTools</li>
+                <li>Press <strong>Ctrl+Shift+M</strong> (or click the device toolbar icon 📱)</li>
+                <li>Select a mobile device from dropdown:
+                    <ul>
+                        <li>iPhone 12 Pro</li>
+                        <li>iPhone SE</li>
+                        <li>Pixel 5</li>
+                        <li>Galaxy S20</li>
+                    </ul>
+                </li>
+            </ol>
+        </div>
+
+        <div class="step">
+            <h3>Step 3: You'll See:</h3>
+            <ul>
+                <li>✅ Login screen with email/password fields</li>
+                <li>✅ Purple "Login" button</li>
+                <li>✅ "Register New Account" button</li>
+                <li>✅ "Forgot Password" button</li>
+                <li>✅ Mobile-optimized layout</li>
+            </ul>
+        </div>
+
+        <div class="step">
+            <h3>Android Emulator:</h3>
+            <p>The Android app is building and will launch automatically once the emulator is ready (about 1-2 minutes).</p>
+            <p>You'll see the app appear in the Android emulator window!</p>
+        </div>
+
+        <div class="code">
+            <strong>Quick Access:</strong><br>
+            URL: http://localhost:8080<br>
+            DevTools: F12 → Ctrl+Shift+M → Select Device
+        </div>
+    </div>
+</body>
+</html>
