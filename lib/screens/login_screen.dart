@@ -65,9 +65,9 @@ class _LoginScreenState extends State<LoginScreen> {
     } catch (e) {
       if (mounted) {
         String errorMsg = 'Login error: ${e.toString()}';
-        
+
         // Make error messages more user-friendly
-        if (e.toString().contains('invalid_grant') || 
+        if (e.toString().contains('invalid_grant') ||
             e.toString().contains('Wrong email or password') ||
             e.toString().contains('Invalid email or password')) {
           errorMsg = 'Invalid email or password. Please try again.';
@@ -75,41 +75,13 @@ class _LoginScreenState extends State<LoginScreen> {
           errorMsg = 'No account found with this email. Please register first.';
         } else if (e.toString().contains('too_many_attempts')) {
           errorMsg = 'Too many login attempts. Please try again later.';
-        } else if (e.toString().contains('SocketException') || 
-                   e.toString().contains('Failed host lookup')) {
+        } else if (e.toString().contains('SocketException') ||
+            e.toString().contains('Failed host lookup')) {
           errorMsg = 'Network error. Please check your internet connection.';
         }
-        
+
         setState(() {
           _errorMessage = errorMsg;
-          _isLoading = false;
-        });
-      }
-    }
-  }
-
-  Future<void> _handleUniversalLogin() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    try {
-      final success = await _authService.login();
-      if (success && mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const DashboardScreen()),
-        );
-      } else if (mounted) {
-        setState(() {
-          _errorMessage = 'Login cancelled or failed';
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'Login error: ${e.toString()}';
           _isLoading = false;
         });
       }
@@ -123,9 +95,7 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      // Auth0 Universal Login with Google connection
-      // The connection name should match your Auth0 dashboard
-      final success = await _authService.login();
+      final success = await _authService.loginWithGoogle();
       if (success && mounted) {
         Navigator.of(context).pushReplacement(
           MaterialPageRoute(builder: (context) => const DashboardScreen()),
@@ -217,7 +187,11 @@ class _LoginScreenState extends State<LoginScreen> {
                     ),
                     child: Row(
                       children: [
-                        Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
+                        Icon(
+                          Icons.error_outline,
+                          color: Colors.red.shade700,
+                          size: 20,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -258,7 +232,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   prefixIcon: Icons.lock_outlined,
                   suffixIcon: IconButton(
                     icon: Icon(
-                      _obscurePassword ? Icons.visibility : Icons.visibility_off,
+                      _obscurePassword
+                          ? Icons.visibility
+                          : Icons.visibility_off,
                     ),
                     onPressed: () {
                       setState(() {
@@ -318,7 +294,8 @@ class _LoginScreenState extends State<LoginScreen> {
                       : () {
                           Navigator.of(context).push(
                             MaterialPageRoute(
-                              builder: (context) => const ForgotPasswordScreen(),
+                              builder: (context) =>
+                                  const ForgotPasswordScreen(),
                             ),
                           );
                         },
@@ -332,4 +309,3 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
-

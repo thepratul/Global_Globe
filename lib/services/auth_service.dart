@@ -2,43 +2,63 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:http/http.dart' as http;
 import 'package:auth0_flutter/auth0_flutter.dart';
+import 'package:auth0_flutter/auth0_flutter_web.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class AuthService {
-
   static final AuthService _instance = AuthService._internal();
   factory AuthService() => _instance;
   AuthService._internal() {
     _auth0 = Auth0(_auth0Domain, _clientId);
+    _auth0Web = Auth0Web(
+      _auth0Domain,
+      _clientId,
+      redirectUrl: _webRedirectUri,
+      cacheLocation: CacheLocation.localStorage,
+    );
   }
 
   static const String _auth0Domain = 'twoglobes.eu.auth0.com';
   static const String _clientId = 'x2pVfwSjjxqZGIGtcIEani5naU9VnotX';
   static const String _audience = 'https://api-staging.twoglobes.com/';
   static const String _apiBaseUrl = 'https://api-staging.twoglobes.com/mobile';
+  static const String _googleConnection = 'google-oauth2';
 
   static const String _globesKey = 'persisted_globes';
 
+  static String get _webRedirectUri {
+    final base = Uri.base;
+    return '${base.scheme}://${base.host}${base.hasPort ? ':${base.port}' : ''}/callback';
+  }
+
   String get _redirectUri {
     if (kIsWeb) {
-      return '${Uri.base.scheme}://${Uri.base.host}${Uri.base.hasPort ? ':${Uri.base.port}' : ''}/callback';
+      return _webRedirectUri;
     } else if (Platform.isAndroid) {
-      return 'com.example.global_globe://twoglobes.eu.auth0.com/android/com.example.global_globe/callback';
+      return 'com.example.globalglobe://twoglobes.eu.auth0.com/android/com.example.globalglobe/callback';
     } else if (Platform.isIOS) {
-      return 'com.example.global_globe://twoglobes.eu.auth0.com/ios/com.example.global_globe/callback';
+      return 'com.example.globalglobe://twoglobes.eu.auth0.com/ios/com.example.globalglobe/callback';
     } else {
-      return 'com.example.global_globe://twoglobes.eu.auth0.com/callback';
+      return 'com.example.globalglobe://twoglobes.eu.auth0.com/callback';
     }
   }
 
   late Auth0 _auth0;
+  late Auth0Web _auth0Web;
   Credentials? _credentials;
 
   Future<void> initialize() async {
     if (_credentials != null) return;
     try {
-      _credentials = await _auth0.credentialsManager.credentials();
+      if (kIsWeb) {
+        _credentials = await _auth0Web.onLoad(
+          audience: _audience,
+          scopes: {'openid', 'profile', 'email', 'offline_access'},
+        );
+      } else {
+        _credentials = await _auth0.credentialsManager.credentials();
+      }
     } catch (e) {
       _credentials = null;
     }
@@ -77,7 +97,7 @@ class AuthService {
     await prefs.remove(_globesKey);
   }
 
-  String _linkedGlobesKey(int groupId) => 'linked_globes_group_' + groupId.toString();
+  String _linkedGlobesKey(int groupId) => 'linked_globes_group_$groupId';
 
   Future<List<Map<String, dynamic>>> loadLinkedGlobes(int groupId) async {
     try {
@@ -119,9 +139,15 @@ class AuthService {
       if (parts.length != 3) return null;
       String payload = parts[1];
       switch (payload.length % 4) {
-        case 1: payload += '==='; break;
-        case 2: payload += '=='; break;
-        case 3: payload += '='; break;
+        case 1:
+          payload += '===';
+          break;
+        case 2:
+          payload += '==';
+          break;
+        case 3:
+          payload += '=';
+          break;
       }
       payload = payload.replaceAll('-', '+').replaceAll('_', '/');
       final decoded = utf8.decode(base64Decode(payload));
@@ -148,19 +174,40 @@ class AuthService {
 
   Future<bool> login() async {
     try {
-      _credentials = await _auth0.webAuthentication().login(
-        audience: _audience,
-        scopes: {'openid', 'profile', 'email'},
-        redirectUrl: _redirectUri,
-      );
-      if (_credentials != null) {
-        await _storeCredentials();
-        return true;
-      }
-      return false;
+      return await _loginWithUniversalLogin();
     } catch (e) {
       return false;
     }
+  }
+
+  Future<bool> loginWithGoogle() {
+    return _loginWithUniversalLogin(
+      parameters: {'connection': _googleConnection},
+    );
+  }
+
+  Future<bool> _loginWithUniversalLogin({
+    Map<String, String> parameters = const {},
+  }) async {
+    if (kIsWeb) {
+      _credentials = await _auth0Web.loginWithPopup(
+        audience: _audience,
+        scopes: {'openid', 'profile', 'email', 'offline_access'},
+        parameters: parameters,
+      );
+    } else {
+      _credentials = await _auth0.webAuthentication().login(
+            audience: _audience,
+            scopes: {'openid', 'profile', 'email', 'offline_access'},
+            redirectUrl: _redirectUri,
+            parameters: parameters,
+          );
+    }
+    if (_credentials != null) {
+      await _storeCredentials();
+      return true;
+    }
+    return false;
   }
 
   Future<bool> loginWithEmailPassword(String email, String password) async {
@@ -189,16 +236,24 @@ class AuthService {
           accessToken: data['access_token'] as String,
           refreshToken: data['refresh_token'] as String?,
           idToken: idToken,
-          expiresAt: DateTime.now().add(Duration(seconds: data['expires_in'] as int? ?? 3600)),
+          expiresAt: DateTime.now().add(
+            Duration(seconds: data['expires_in'] as int? ?? 3600),
+          ),
           tokenType: data['token_type'] as String? ?? 'Bearer',
-          scopes: (data['scope'] as String?)?.split(' ').where((s) => s.isNotEmpty).toSet() ?? {},
+          scopes: (data['scope'] as String?)
+                  ?.split(' ')
+                  .where((s) => s.isNotEmpty)
+                  .toSet() ??
+              {},
         );
         await _storeCredentials();
         return true;
       } else {
         try {
           final errorData = jsonDecode(response.body) as Map<String, dynamic>;
-          final errorDesc = errorData['error_description'] as String? ?? errorData['error'] as String? ?? 'Login failed';
+          final errorDesc = errorData['error_description'] as String? ??
+              errorData['error'] as String? ??
+              'Login failed';
           throw Exception(errorDesc);
         } catch (e) {
           throw Exception('Login failed: \${response.statusCode}');
@@ -209,7 +264,6 @@ class AuthService {
     }
   }
 
-
   Future<Map<String, dynamic>> register({
     required String email,
     required String password,
@@ -217,8 +271,7 @@ class AuthService {
     String? surname,
   }) async {
     try {
-      final signupUrl =
-      Uri.parse('https://$_auth0Domain/dbconnections/signup');
+      final signupUrl = Uri.parse('https://$_auth0Domain/dbconnections/signup');
       final response = await http.post(
         signupUrl,
         headers: {'Content-Type': 'application/json'},
@@ -238,37 +291,33 @@ class AuthService {
       if (response.statusCode == 200 || response.statusCode == 201) {
         return {
           'success': true,
-          'message':
-          'Account created successfully! Please log in to continue.',
+          'message': 'Account created successfully! Please log in to continue.',
         };
       } else {
         try {
-          final errorData =
-          jsonDecode(response.body) as Map<String, dynamic>;
+          final errorData = jsonDecode(response.body) as Map<String, dynamic>;
           String errorMessage = 'Registration failed';
-          final code =
-          (errorData['code'] ?? errorData['error'])?.toString();
+          final code = (errorData['code'] ?? errorData['error'])?.toString();
           final description = (errorData['description'] ??
-              errorData['error_description'] ??
-              errorData['message'])
+                  errorData['error_description'] ??
+                  errorData['message'])
               ?.toString();
-          final normalizedDesc =
-          (description ?? '').trim().toLowerCase();
+          final normalizedDesc = (description ?? '').trim().toLowerCase();
 
           if (code == 'user_exists') {
             errorMessage =
-            'An account with this email already exists. Please log in instead.';
+                'An account with this email already exists. Please log in instead.';
           } else if (code == 'invalid_signup' &&
               (normalizedDesc.isEmpty ||
                   normalizedDesc == 'invalid signup.' ||
                   normalizedDesc == 'invalid sign up.' ||
                   normalizedDesc.contains('invalid sign up'))) {
             errorMessage =
-            'Signup was rejected. Try a different email and a stronger password.';
+                'Signup was rejected. Try a different email and a stronger password.';
           } else if (code == 'password_strength_error' ||
               normalizedDesc.contains('password strength')) {
             errorMessage =
-            'Password is too weak. Please use a stronger password.';
+                'Password is too weak. Please use a stronger password.';
           } else if (description != null && description.trim().isNotEmpty) {
             errorMessage = description.trim();
           } else if (code != null && code.trim().isNotEmpty) {
@@ -279,7 +328,7 @@ class AuthService {
           return {
             'success': false,
             'message':
-            'Registration failed: ${response.statusCode}. Please try again.',
+                'Registration failed: ${response.statusCode}. Please try again.',
           };
         }
       }
@@ -287,8 +336,7 @@ class AuthService {
       String errorMessage = 'Registration error: ${e.toString()}';
       if (e.toString().contains('SocketException') ||
           e.toString().contains('Failed host lookup')) {
-        errorMessage =
-        'Network error. Please check your internet connection.';
+        errorMessage = 'Network error. Please check your internet connection.';
       }
       return {'success': false, 'message': errorMessage};
     }
@@ -297,7 +345,8 @@ class AuthService {
   Future<bool> requestPasswordReset(String email) async {
     try {
       final resetUrl = Uri.parse(
-          'https://$_auth0Domain/dbconnections/change_password');
+        'https://$_auth0Domain/dbconnections/change_password',
+      );
       final response = await http.post(
         resetUrl,
         headers: {'Content-Type': 'application/json'},
@@ -315,11 +364,15 @@ class AuthService {
 
   Future<void> logout() async {
     try {
-      await _auth0.webAuthentication().logout(
-        returnTo: kIsWeb
-            ? _redirectUri.replaceAll('/callback', '')
-            : _redirectUri,
-      );
+      if (kIsWeb) {
+        await _auth0Web.logout(returnToUrl: _webRedirectUri);
+      } else {
+        await _auth0.webAuthentication().logout(
+              returnTo: kIsWeb
+                  ? _redirectUri.replaceAll('/callback', '')
+                  : _redirectUri,
+            );
+      }
       await _clearCredentials();
       await clearPersistedGlobes();
       _credentials = null;
@@ -334,13 +387,15 @@ class AuthService {
   String? get accessToken => _credentials?.accessToken;
 
   Future<void> _storeCredentials() async {
-    if (_credentials != null) {
+    if (_credentials != null && !kIsWeb) {
       await _auth0.credentialsManager.storeCredentials(_credentials!);
     }
   }
 
   Future<void> _clearCredentials() async {
-    await _auth0.credentialsManager.clearCredentials();
+    if (!kIsWeb) {
+      await _auth0.credentialsManager.clearCredentials();
+    }
   }
 
   Future<bool> refreshTokenIfNeeded() async {
@@ -349,7 +404,14 @@ class AuthService {
     final nowPlus60 = DateTime.now().add(const Duration(seconds: 60));
     if (expiresAt.isAfter(nowPlus60)) return true;
     try {
-      _credentials = await _auth0.credentialsManager.renewCredentials();
+      if (kIsWeb) {
+        _credentials = await _auth0Web.credentials(
+          audience: _audience,
+          scopes: {'openid', 'profile', 'email', 'offline_access'},
+        );
+      } else {
+        _credentials = await _auth0.credentialsManager.renewCredentials();
+      }
       await _storeCredentials();
       return true;
     } catch (e) {
@@ -367,13 +429,12 @@ class AuthService {
   }
 
   Future<http.Response> makeAuthenticatedRequest(
-      String method,
-      String endpoint, {
-        Map<String, dynamic>? body,
-        Map<String, String>? headers,
-        bool retryOn401 = true,
-      }) async {
-
+    String method,
+    String endpoint, {
+    Map<String, dynamic>? body,
+    Map<String, String>? headers,
+    bool retryOn401 = true,
+  }) async {
     if (!isLoggedIn) {
       await initialize();
     }
@@ -396,7 +457,11 @@ class AuthService {
     };
 
     http.Response response = await _doRequest(
-        method, url, requestHeaders, body);
+      method,
+      url,
+      requestHeaders,
+      body,
+    );
 
     if (response.statusCode == 401 && retryOn401) {
       final refreshed2 = await refreshTokenIfNeeded();
@@ -412,22 +477,26 @@ class AuthService {
   }
 
   Future<http.Response> _doRequest(
-      String method,
-      Uri url,
-      Map<String, String> headers,
-      Map<String, dynamic>? body,
-      ) async {
+    String method,
+    Uri url,
+    Map<String, String> headers,
+    Map<String, dynamic>? body,
+  ) async {
     switch (method.toUpperCase()) {
       case 'GET':
         return http.get(url, headers: headers);
       case 'POST':
-        return http.post(url,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null);
+        return http.post(
+          url,
+          headers: headers,
+          body: body != null ? jsonEncode(body) : null,
+        );
       case 'PUT':
-        return http.put(url,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null);
+        return http.put(
+          url,
+          headers: headers,
+          body: body != null ? jsonEncode(body) : null,
+        );
       case 'DELETE':
         return http.delete(url, headers: headers);
       default:
@@ -462,9 +531,9 @@ class AuthService {
   }
 
   Future<Map<String, dynamic>> linkDeviceToGroup(
-      int groupId,
-      String deviceGuid,
-      ) async {
+    int groupId,
+    String deviceGuid,
+  ) async {
     await Future.delayed(const Duration(milliseconds: 800)); // simulate network
     return {
       'success': true,
@@ -479,7 +548,8 @@ class AuthService {
   }
 
   Future<Map<String, dynamic>> updateUserPreferences(
-      Map<String, dynamic> preferences) async {
+    Map<String, dynamic> preferences,
+  ) async {
     try {
       final response = await makeAuthenticatedRequest(
         'PUT',
@@ -496,24 +566,19 @@ class AuthService {
             'note': 'Stored locally',
           };
         }
-        return {
-          'success': false,
-          'error': _parseErrorMessage(response)
-        };
+        return {'success': false, 'error': _parseErrorMessage(response)};
       }
     } catch (e) {
-      return {
-        'success': true,
-        'data': preferences,
-        'note': 'Stored locally',
-      };
+      return {'success': true, 'data': preferences, 'note': 'Stored locally'};
     }
   }
 
   Future<Map<String, dynamic>> getUserPreferences() async {
     try {
-      final response =
-      await makeAuthenticatedRequest('GET', '/user/preferences');
+      final response = await makeAuthenticatedRequest(
+        'GET',
+        '/user/preferences',
+      );
       if (response.statusCode == 200) {
         return {'success': true, 'data': jsonDecode(response.body)};
       } else {
