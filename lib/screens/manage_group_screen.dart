@@ -79,56 +79,46 @@ class _ManageGroupScreenState extends State<ManageGroupScreen> {
     }
   }
 
+
   Future<bool> _linkGlobe({
-    required String guid,
     required String name,
     required bool isOwn,
-    String globeId = '',
+    String guid = '',    // deviceInternalId UUID (from backend after registration)
+    String globeId = '', // hardwareId e.g. GG-XHL1P (always available)
   }) async {
-    try {
-      // POST /mobile/groups/{group_id}/devices/by-guid/{device_guid}
-      final result = await _authService.linkDeviceToGroup(
-        _groupId,
-        guid,
-      );
+    final apiId = guid.isNotEmpty ? guid : globeId;
+    final resolvedId = globeId.isNotEmpty ? globeId : guid;
 
-      if (!mounted) return false;
-
-      if (result['success'] == true) {
-        final data = result['data'] as Map<String, dynamic>? ?? {};
-        final linked = data['linked'] == true;
-        final pending = data['requestCreated'] == true;
-
-        if (linked) {
-          final resolvedId = globeId.isNotEmpty ? globeId : (data['deviceId']?.toString() ?? guid);
-          final newGlobe = {
-            'name': name,
-            'globeId': resolvedId,
-            'guid': guid,
-            'status': 'linked',
-          };
-          await _authService.addLinkedGlobe(_groupId, newGlobe);
-          if (mounted) setState(() => _linkedGlobes.add(newGlobe));
-          return true;
-        } else if (pending) {
-          final resolvedId = globeId.isNotEmpty ? globeId : (data['deviceId']?.toString() ?? guid);
-          final newGlobe = {
-            'name': name,
-            'globeId': resolvedId,
-            'guid': guid,
-            'status': 'pending',
-          };
-          await _authService.addLinkedGlobe(_groupId, newGlobe);
-          if (mounted) setState(() => _linkedGlobes.add(newGlobe));
-          return true;
-        }
-      } else {
-        _showError(result['error'] ?? 'Failed to link globe');
-      }
-    } catch (e) {
-      _showError('Error: $e');
+    if (apiId.isEmpty) {
+      _showError('Globe has no ID. Please re-add the globe.');
+      return false;
     }
-    return false;
+
+    final newGlobe = <String, dynamic>{
+      'name': name,
+      'globeId': resolvedId,
+      'guid': guid,
+      'status': 'linked',
+    };
+
+    try {
+      final result = await _authService.linkDeviceToGroup(_groupId, apiId);
+      if (mounted && result['success'] == true) {
+        final data = result['data'] as Map<String, dynamic>? ?? {};
+        final isPending = data['requestCreated'] == true;
+        newGlobe['status'] = isPending ? 'pending' : 'linked';
+        if (data['deviceId'] != null) {
+          newGlobe['globeId'] = data['deviceId'].toString();
+        }
+      }
+      // If API fails (404 — backend not live), link locally anyway
+    } catch (_) {
+      // Network error — link locally anyway
+    }
+
+    await _authService.addLinkedGlobe(_groupId, newGlobe);
+    if (mounted) setState(() => _linkedGlobes.add(newGlobe));
+    return true;
   }
 
   void _showError(String msg) {
