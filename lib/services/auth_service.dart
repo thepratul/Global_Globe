@@ -24,6 +24,11 @@ class AuthService {
   static const String _audience = 'https://api-staging.twoglobes.com/';
   static const String _apiBaseUrl = 'https://api-staging.twoglobes.com/mobile';
   static const String _googleConnection = 'google-oauth2';
+  static const String _temporaryUserIdHeader = '1';
+  static const String _deviceSetupBaseUrl = 'http://192.168.4.1';
+  static const String _deviceConfigPath = '/config';
+  static const String globeSetupPassword =
+      'be4ea1d2-b267-4c52-8d06-320f3b17a097';
 
   static const String _globesKey = 'persisted_globes';
 
@@ -152,7 +157,7 @@ class AuthService {
       payload = payload.replaceAll('-', '+').replaceAll('_', '/');
       final decoded = utf8.decode(base64Decode(payload));
       return jsonDecode(decoded) as Map<String, dynamic>;
-    } catch (e) {
+    } catch (_) {
       return null;
     }
   }
@@ -211,57 +216,54 @@ class AuthService {
   }
 
   Future<bool> loginWithEmailPassword(String email, String password) async {
-    try {
-      final tokenUrl = Uri.parse('https://$_auth0Domain/oauth/token');
-      final response = await http.post(
-        tokenUrl,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'client_id': _clientId,
-          'audience': _audience,
-          'grant_type': 'http://auth0.com/oauth/grant-type/password-realm',
-          'username': email,
-          'password': password,
-          'realm': 'Username-Password-Authentication',
-          'scope': 'openid profile email',
-        }),
-      );
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final idToken = data['id_token'] as String?;
-        final userProfile = _createUserProfileFromToken(idToken);
-        if (idToken == null) throw Exception('ID token missing');
-        _credentials = Credentials(
-          user: userProfile ?? UserProfile(sub: email),
-          accessToken: data['access_token'] as String,
-          refreshToken: data['refresh_token'] as String?,
-          idToken: idToken,
-          expiresAt: DateTime.now().add(
-            Duration(seconds: data['expires_in'] as int? ?? 3600),
-          ),
-          tokenType: data['token_type'] as String? ?? 'Bearer',
-          scopes: (data['scope'] as String?)
-                  ?.split(' ')
-                  .where((s) => s.isNotEmpty)
-                  .toSet() ??
-              {},
-        );
-        await _storeCredentials();
-        return true;
-      } else {
-        try {
-          final errorData = jsonDecode(response.body) as Map<String, dynamic>;
-          final errorDesc = errorData['error_description'] as String? ??
-              errorData['error'] as String? ??
-              'Login failed';
-          throw Exception(errorDesc);
-        } catch (e) {
-          throw Exception('Login failed: \${response.statusCode}');
-        }
+    final tokenUrl = Uri.parse('https://$_auth0Domain/oauth/token');
+    final response = await http.post(
+      tokenUrl,
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({
+        'client_id': _clientId,
+        'audience': _audience,
+        'grant_type': 'http://auth0.com/oauth/grant-type/password-realm',
+        'username': email,
+        'password': password,
+        'realm': 'Username-Password-Authentication',
+        'scope': 'openid profile email',
+      }),
+    );
+
+    if (response.statusCode != 200) {
+      try {
+        final errorData = jsonDecode(response.body) as Map<String, dynamic>;
+        final errorDesc = errorData['error_description'] as String? ??
+            errorData['error'] as String? ??
+            'Login failed';
+        throw Exception(errorDesc);
+      } catch (_) {
+        throw Exception('Login failed: ${response.statusCode}');
       }
-    } catch (e) {
-      rethrow;
     }
+
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    final idToken = data['id_token'] as String?;
+    if (idToken == null) throw Exception('ID token missing');
+
+    _credentials = Credentials(
+      user: _createUserProfileFromToken(idToken) ?? UserProfile(sub: email),
+      accessToken: data['access_token'] as String,
+      refreshToken: data['refresh_token'] as String?,
+      idToken: idToken,
+      expiresAt: DateTime.now().add(
+        Duration(seconds: data['expires_in'] as int? ?? 3600),
+      ),
+      tokenType: data['token_type'] as String? ?? 'Bearer',
+      scopes: (data['scope'] as String?)
+              ?.split(' ')
+              .where((scope) => scope.isNotEmpty)
+              .toSet() ??
+          {},
+    );
+    await _storeCredentials();
+    return true;
   }
 
   Future<Map<String, dynamic>> register({
@@ -293,47 +295,39 @@ class AuthService {
           'success': true,
           'message': 'Account created successfully! Please log in to continue.',
         };
-      } else {
-        try {
-          final errorData = jsonDecode(response.body) as Map<String, dynamic>;
-          String errorMessage = 'Registration failed';
-          final code = (errorData['code'] ?? errorData['error'])?.toString();
-          final description = (errorData['description'] ??
-                  errorData['error_description'] ??
-                  errorData['message'])
-              ?.toString();
-          final normalizedDesc = (description ?? '').trim().toLowerCase();
-
-          if (code == 'user_exists') {
-            errorMessage =
-                'An account with this email already exists. Please log in instead.';
-          } else if (code == 'invalid_signup' &&
-              (normalizedDesc.isEmpty ||
-                  normalizedDesc == 'invalid signup.' ||
-                  normalizedDesc == 'invalid sign up.' ||
-                  normalizedDesc.contains('invalid sign up'))) {
-            errorMessage =
-                'Signup was rejected. Try a different email and a stronger password.';
-          } else if (code == 'password_strength_error' ||
-              normalizedDesc.contains('password strength')) {
-            errorMessage =
-                'Password is too weak. Please use a stronger password.';
-          } else if (description != null && description.trim().isNotEmpty) {
-            errorMessage = description.trim();
-          } else if (code != null && code.trim().isNotEmpty) {
-            errorMessage = code.trim();
-          }
-          return {'success': false, 'message': errorMessage};
-        } catch (_) {
-          return {
-            'success': false,
-            'message':
-                'Registration failed: ${response.statusCode}. Please try again.',
-          };
-        }
       }
+
+      final errorData = jsonDecode(response.body) as Map<String, dynamic>;
+      final code = (errorData['code'] ?? errorData['error'])?.toString();
+      final description = (errorData['description'] ??
+              errorData['error_description'] ??
+              errorData['message'])
+          ?.toString();
+      final normalizedDesc = (description ?? '').trim().toLowerCase();
+      var errorMessage = 'Registration failed';
+
+      if (code == 'user_exists') {
+        errorMessage =
+            'An account with this email already exists. Please log in instead.';
+      } else if (code == 'invalid_signup' &&
+          (normalizedDesc.isEmpty ||
+              normalizedDesc == 'invalid signup.' ||
+              normalizedDesc == 'invalid sign up.' ||
+              normalizedDesc.contains('invalid sign up'))) {
+        errorMessage =
+            'Signup was rejected. Try a different email and a stronger password.';
+      } else if (code == 'password_strength_error' ||
+          normalizedDesc.contains('password strength')) {
+        errorMessage = 'Password is too weak. Please use a stronger password.';
+      } else if (description != null && description.trim().isNotEmpty) {
+        errorMessage = description.trim();
+      } else if (code != null && code.trim().isNotEmpty) {
+        errorMessage = code.trim();
+      }
+
+      return {'success': false, 'message': errorMessage};
     } catch (e) {
-      String errorMessage = 'Registration error: ${e.toString()}';
+      var errorMessage = 'Registration error: ${e.toString()}';
       if (e.toString().contains('SocketException') ||
           e.toString().contains('Failed host lookup')) {
         errorMessage = 'Network error. Please check your internet connection.';
@@ -357,7 +351,7 @@ class AuthService {
         }),
       );
       return response.statusCode == 200;
-    } catch (e) {
+    } catch (_) {
       return false;
     }
   }
@@ -439,20 +433,23 @@ class AuthService {
       await initialize();
     }
 
-    if (!isLoggedIn) {
+    if (!isLoggedIn && _temporaryUserIdHeader.isEmpty) {
       throw Exception('User not logged in');
     }
 
-    await refreshTokenIfNeeded();
+    if (isLoggedIn) {
+      await refreshTokenIfNeeded();
+    }
 
-    if (!isLoggedIn) {
+    if (!isLoggedIn && _temporaryUserIdHeader.isEmpty) {
       throw Exception('Session expired. Please login again.');
     }
 
     final url = Uri.parse('$_apiBaseUrl$endpoint');
     final requestHeaders = {
-      'Authorization': 'Bearer $accessToken',
       'Content-Type': 'application/json',
+      'X-User-Id': _temporaryUserIdHeader,
+      if (accessToken != null) 'Authorization': 'Bearer $accessToken',
       ...?headers,
     };
 
@@ -465,8 +462,10 @@ class AuthService {
 
     if (response.statusCode == 401 && retryOn401) {
       final refreshed2 = await refreshTokenIfNeeded();
-      if (refreshed2 && isLoggedIn) {
-        requestHeaders['Authorization'] = 'Bearer $accessToken';
+      if (refreshed2 && (isLoggedIn || _temporaryUserIdHeader.isNotEmpty)) {
+        if (accessToken != null) {
+          requestHeaders['Authorization'] = 'Bearer $accessToken';
+        }
         response = await _doRequest(method, url, requestHeaders, body);
       } else {
         throw Exception('Session expired. Please login again.');
@@ -506,45 +505,152 @@ class AuthService {
 
   // ─── API CALLS ────────────────────────────────────────────────
 
-  // ── MOCK: remove when backend is live ──
-  int _mockGroupIdCounter = 100;
-  final List<Map<String, dynamic>> _mockGroups = [];
-
   Future<Map<String, dynamic>> createGroup(String groupName) async {
-    await Future.delayed(const Duration(milliseconds: 600)); // simulate network
-    _mockGroupIdCounter++;
-    final newGroup = {
-      'groupId': _mockGroupIdCounter,
-      'name': groupName,
-      'ownerUserId': 1,
-    };
-    _mockGroups.add(newGroup);
-    return {'success': true, 'data': newGroup};
+    try {
+      final response = await makeAuthenticatedRequest(
+        'POST',
+        '/groups',
+        body: {'GroupName': groupName},
+      );
+
+      if (response.statusCode == 201 || response.statusCode == 200) {
+        return {'success': true, 'data': jsonDecode(response.body)};
+      }
+
+      return {'success': false, 'error': _parseErrorMessage(response)};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
   }
 
   Future<Map<String, dynamic>> listGroups() async {
-    await Future.delayed(const Duration(milliseconds: 400)); // simulate network
-    return {
-      'success': true,
-      'data': List<Map<String, dynamic>>.from(_mockGroups),
-    };
+    try {
+      final response = await makeAuthenticatedRequest('GET', '/groups');
+
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final groups = data['groups'] as List<dynamic>? ?? [];
+        return {
+          'success': true,
+          'data': groups
+              .map((group) => Map<String, dynamic>.from(group as Map))
+              .toList(),
+        };
+      }
+
+      return {'success': false, 'error': _parseErrorMessage(response)};
+    } catch (e) {
+      return {'success': false, 'error': e.toString(), 'data': []};
+    }
   }
 
   Future<Map<String, dynamic>> linkDeviceToGroup(
     int groupId,
     String deviceGuid,
   ) async {
-    await Future.delayed(const Duration(milliseconds: 800)); // simulate network
+    try {
+      final response = await makeAuthenticatedRequest(
+        'POST',
+        '/groups/$groupId/devices/by-guid/$deviceGuid',
+      );
+
+      if (response.statusCode == 201 || response.statusCode == 202) {
+        return {'success': true, 'data': jsonDecode(response.body)};
+      }
+
+      return {'success': false, 'error': _parseErrorMessage(response)};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> getDeviceByExternalId(
+    String deviceExternalId,
+  ) async {
+    try {
+      final response = await makeAuthenticatedRequest(
+        'GET',
+        '/devices/$deviceExternalId',
+        retryOn401: false,
+      );
+
+      if (response.statusCode == 200) {
+        return {'success': true, 'data': jsonDecode(response.body)};
+      }
+
+      if (response.statusCode == 404) {
+        return {'success': false, 'notFound': true};
+      }
+
+      return {'success': false, 'error': _parseErrorMessage(response)};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
+  }
+
+  Future<Map<String, dynamic>> pollDeviceRegistration(
+    String deviceExternalId, {
+    int maxAttempts = 10,
+    Duration interval = const Duration(seconds: 3),
+  }) async {
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      final result = await getDeviceByExternalId(deviceExternalId);
+      if (result['success'] == true) {
+        return {
+          'success': true,
+          'data': result['data'],
+          'attempts': attempt,
+        };
+      }
+
+      if (result['notFound'] != true) {
+        return result;
+      }
+
+      if (attempt < maxAttempts) {
+        await Future.delayed(interval);
+      }
+    }
+
     return {
-      'success': true,
-      'data': {
-        'linked': true,
-        'requestCreated': false,
-        'groupId': groupId,
-        'deviceGuid': deviceGuid,
-        'deviceId': 42,
-      },
+      'success': false,
+      'timeout': true,
+      'error':
+          'Device was not registered within 30 seconds. Please reset the globe and try again.',
     };
+  }
+
+  Future<Map<String, dynamic>> sendDeviceConfig({
+    required String deviceExternalId,
+    required String deviceInternalId,
+    required String globeName,
+    required String wifiSsid,
+    required String wifiPassword,
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$_deviceSetupBaseUrl$_deviceConfigPath'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'ssid': wifiSsid,
+              'password': wifiPassword,
+              'userId': _temporaryUserIdHeader,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        return {
+          'success': true,
+          'data': response.body.isNotEmpty ? jsonDecode(response.body) : {},
+        };
+      }
+
+      return {'success': false, 'error': _parseErrorMessage(response)};
+    } catch (e) {
+      return {'success': false, 'error': e.toString()};
+    }
   }
 
   Future<Map<String, dynamic>> updateUserPreferences(

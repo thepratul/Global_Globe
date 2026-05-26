@@ -61,7 +61,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
     if (result != null && mounted) {
       final alreadyExists = _globes.any(
-            (g) => g['globeId'] == result['globeId'],
+        (g) => g['globeId'] == result['globeId'],
       );
       if (!alreadyExists) {
         await _authService.addPersistedGlobe(result);
@@ -103,7 +103,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
     if (result != null && mounted) {
       setState(() {
-        final alreadyExists = _groups.any((g) => g['groupId'] == result['groupId']);
+        final alreadyExists =
+            _groups.any((g) => g['groupId'] == result['groupId']);
         if (!alreadyExists) {
           _groups = List.from(_groups)..add(result);
         }
@@ -116,7 +117,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (mounted) {
       Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const LoginScreen()),
-            (route) => false,
+        (route) => false,
       );
     }
   }
@@ -275,9 +276,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
       addLabel: 'Add Group',
       isLoading: _isLoadingGroups,
       isEmpty: _groups.isEmpty,
-      emptyIcon: hasGlobes
-          ? Icons.group_add_outlined
-          : Icons.lock_outline_rounded,
+      emptyIcon:
+          hasGlobes ? Icons.group_add_outlined : Icons.lock_outline_rounded,
       emptyTitle: hasGlobes ? 'No groups yet' : 'No globe configured',
       emptySubtitle: hasGlobes
           ? 'Tap "Add Group" to create your first group'
@@ -288,7 +288,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
         physics: const NeverScrollableScrollPhysics(),
         padding: EdgeInsets.zero,
         itemCount: _groups.length,
-        itemBuilder: (context, index) => _GroupTile(group: _groups[index], myGlobes: _globes),
+        itemBuilder: (context, index) =>
+            _GroupTile(group: _groups[index], myGlobes: _globes),
       ),
     );
   }
@@ -377,7 +378,9 @@ class _SectionCardState extends State<_SectionCard> {
                 const Spacer(),
                 _AddButton(
                   label: widget.addLabel,
-                  color: widget.onAdd != null ? widget.accentColor : Colors.grey.shade300,
+                  color: widget.onAdd != null
+                      ? widget.accentColor
+                      : Colors.grey.shade300,
                   onPressed: widget.onAdd ?? () {},
                   disabled: widget.onAdd == null,
                 ),
@@ -442,8 +445,7 @@ class _AddButton extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(Icons.add_rounded,
-                size: 15,
-                color: disabled ? Colors.grey.shade400 : color),
+                size: 15, color: disabled ? Colors.grey.shade400 : color),
             const SizedBox(width: 4),
             Text(
               label,
@@ -517,8 +519,7 @@ class _GlobeTile extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: ListTile(
-        contentPadding:
-        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         leading: Container(
           width: 40,
           height: 40,
@@ -537,12 +538,12 @@ class _GlobeTile extends StatelessWidget {
               color: Color(0xFF1E293B)),
         ),
         subtitle: Text(
-          'ID: ' + (globe['globeId']?.toString() ?? '—'),
+          'ID: ${globe['globeId']?.toString() ?? '—'} · ${globe['state']?.toString() ?? 'factory'}',
           style: const TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
         ),
         trailing: const Icon(Icons.chevron_right_rounded,
             color: Color(0xFFCBD5E1), size: 20),
-        onTap: () { },
+        onTap: () {},
       ),
     );
   }
@@ -563,8 +564,7 @@ class _GroupTile extends StatelessWidget {
         border: Border.all(color: const Color(0xFFE9E3FF)),
       ),
       child: ListTile(
-        contentPadding:
-        const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
         leading: Container(
           width: 40,
           height: 40,
@@ -602,6 +602,7 @@ class _GroupTile extends StatelessWidget {
     );
   }
 }
+
 class _ScrollableList extends StatefulWidget {
   final double listHeight;
   final Widget child;

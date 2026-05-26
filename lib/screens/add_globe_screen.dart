@@ -1,8 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:wifi_iot/wifi_iot.dart';
+import 'package:wifi_scan/wifi_scan.dart';
+
+import '../services/auth_service.dart';
+
 enum _AddGlobeStep { searching, found, configureForm, configuring, success }
 
 class AddGlobeScreen extends StatefulWidget {
-    final Set<String> alreadyAddedIds;
+  final Set<String> alreadyAddedIds;
 
   const AddGlobeScreen({super.key, this.alreadyAddedIds = const {}});
 
@@ -11,11 +16,13 @@ class AddGlobeScreen extends StatefulWidget {
 }
 
 class _AddGlobeScreenState extends State<AddGlobeScreen> {
+  final AuthService _authService = AuthService();
   _AddGlobeStep _step = _AddGlobeStep.searching;
 
   List<Map<String, String>> _discoveredGlobes = [];
 
   Map<String, String>? _selectedGlobe;
+  Map<String, dynamic>? _registeredDevice;
 
   final _formKey = GlobalKey<FormState>();
   final _globeNameCtrl = TextEditingController();
@@ -25,8 +32,7 @@ class _AddGlobeScreenState extends State<AddGlobeScreen> {
 
   final Set<String> _addedThisSession = {};
 
-
-  final List<String> _wifiNetworks = ['Home', 'Office', 'GuestNet', 'MyPhone'];
+  List<String> _wifiNetworks = [];
 
   @override
   void initState() {
@@ -41,7 +47,6 @@ class _AddGlobeScreenState extends State<AddGlobeScreen> {
     super.dispose();
   }
 
-
   bool _isAlreadyAdded(String hardwareId) {
     return widget.alreadyAddedIds.contains(hardwareId) ||
         _addedThisSession.contains(hardwareId);
@@ -53,45 +58,167 @@ class _AddGlobeScreenState extends State<AddGlobeScreen> {
       _discoveredGlobes = [];
     });
 
-    // TODO: Each discovered device should expose its hardwareId and GUID(Currently Harcoded)
+    try {
+      final accessPoints = await _scanWifiNetworks();
+      final globes = <String, Map<String, String>>{};
+      for (final ap in accessPoints) {
+        if (ap.ssid.startsWith('GG-')) {
+          globes[ap.ssid] = {
+            'hardwareId': ap.ssid,
+            'guid': '',
+            'bssid': ap.bssid,
+          };
+        }
+      }
+
+      if (mounted) {
+        setState(() {
+          _discoveredGlobes = globes.values.toList()
+            ..sort((a, b) => a['hardwareId']!.compareTo(b['hardwareId']!));
+          _step = _AddGlobeStep.found;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _step = _AddGlobeStep.found);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to scan WiFi networks: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Future<List<WiFiAccessPoint>> _scanWifiNetworks() async {
+    final canStart = await WiFiScan.instance.canStartScan(
+      askPermissions: true,
+    );
+    if (canStart != CanStartScan.yes) {
+      throw Exception('WiFi scan unavailable: $canStart');
+    }
+
+    await WiFiScan.instance.startScan();
     await Future.delayed(const Duration(seconds: 2));
+
+    final canGet = await WiFiScan.instance.canGetScannedResults(
+      askPermissions: true,
+    );
+    if (canGet != CanGetScannedResults.yes) {
+      throw Exception('WiFi scan results unavailable: $canGet');
+    }
+
+    return WiFiScan.instance.getScannedResults();
+  }
+
+  Future<void> _loadHomeWifiNetworks() async {
+    final accessPoints = await _scanWifiNetworks();
+    final networks = accessPoints
+        .map((ap) => ap.ssid)
+        .where((ssid) => ssid.isNotEmpty && !ssid.startsWith('GG-'))
+        .toSet()
+        .toList()
+      ..sort();
 
     if (mounted) {
       setState(() {
-        _discoveredGlobes = [
-          {'hardwareId': 'GG-XHL1P', 'guid': '550e8400-e29b-41d4-a716-446655440001'},
-          {'hardwareId': 'GG-PM12H', 'guid': '550e8400-e29b-41d4-a716-446655440002'},
-          {'hardwareId': 'GG-XHL1hj', 'guid': '550e8400-e29c-41d4-a716-446655440001'},
-          {'hardwareId': 'GG-Xiij', 'guid': '550e8400-e29d-41d4-a716-446655440001'},
-        ];
-        _step = _AddGlobeStep.found;
+        _wifiNetworks = networks;
+        _selectedWifi = networks.isNotEmpty ? networks.first : null;
       });
     }
   }
 
-  void _onAddGlobeTapped(Map<String, String> globe) {
+  Future<void> _onAddGlobeTapped(Map<String, String> globe) async {
     if (_isAlreadyAdded(globe['hardwareId']!)) return;
     setState(() {
       _selectedGlobe = globe;
       _globeNameCtrl.text = globe['hardwareId']!;
-      _selectedWifi = _wifiNetworks.first;
+      _wifiNetworks = [];
+      _selectedWifi = null;
       _step = _AddGlobeStep.configureForm;
     });
+
+    try {
+      await _loadHomeWifiNetworks();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Failed to scan home WiFi networks: $e'),
+            backgroundColor: Colors.orange,
+          ),
+        );
+      }
+    }
   }
 
   Future<void> _onNext() async {
     if (!(_formKey.currentState?.validate() ?? false)) return;
+    if (_selectedWifi == null || _selectedWifi!.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Select a WiFi network before continuing.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     setState(() => _step = _AddGlobeStep.configuring);
 
     try {
-      // TODO: Replace with real configurating step
-      await Future.delayed(const Duration(seconds: 3));
+      final selected = _selectedGlobe!;
+      final deviceExternalId = selected['hardwareId']!;
+      final deviceInternalId = selected['guid']!;
+      final globeName = _globeNameCtrl.text.trim();
+      final wifiSsid = _selectedWifi!;
+
+      final connectedToGlobe = await WiFiForIoTPlugin.connect(
+        deviceExternalId,
+        bssid: selected['bssid'],
+        password: AuthService.globeSetupPassword,
+        security: NetworkSecurity.WPA,
+        joinOnce: true,
+        withInternet: false,
+        timeoutInSeconds: 20,
+      );
+      if (!connectedToGlobe) {
+        throw Exception('Could not connect to $deviceExternalId');
+      }
+
+      await WiFiForIoTPlugin.forceWifiUsage(true);
+      final config = await _authService.sendDeviceConfig(
+        deviceExternalId: deviceExternalId,
+        deviceInternalId: deviceInternalId,
+        globeName: globeName,
+        wifiSsid: wifiSsid,
+        wifiPassword: _passwordCtrl.text,
+      );
+
+      if (config['success'] != true) {
+        throw Exception(config['error'] ?? 'Device configuration failed');
+      }
+
+      await WiFiForIoTPlugin.forceWifiUsage(false);
+      await WiFiForIoTPlugin.disconnect();
+
+      final registered = await _authService.pollDeviceRegistration(
+        deviceExternalId,
+      );
+
+      if (registered['success'] != true) {
+        throw Exception(registered['error'] ?? 'Device registration timed out');
+      }
 
       if (mounted) {
         _addedThisSession.add(_selectedGlobe!['hardwareId']!);
+        _registeredDevice = Map<String, dynamic>.from(
+          registered['data'] as Map? ?? {},
+        );
         setState(() => _step = _AddGlobeStep.success);
       }
     } catch (e) {
+      await WiFiForIoTPlugin.forceWifiUsage(false);
       if (mounted) {
         setState(() => _step = _AddGlobeStep.found);
         ScaffoldMessenger.of(context).showSnackBar(
@@ -109,8 +236,17 @@ class _AddGlobeScreenState extends State<AddGlobeScreen> {
   void _onOk() {
     Navigator.of(context).pop(<String, dynamic>{
       'name': _globeNameCtrl.text.trim(),
-      'globeId': _selectedGlobe?['hardwareId'] ?? '',
-      'guid': _selectedGlobe?['guid'] ?? '',
+      'globeId': _registeredDevice?['deviceId']?.toString() ??
+          _selectedGlobe?['hardwareId'] ??
+          '',
+      'guid': _registeredDevice?['deviceInternalId']?.toString() ??
+          _selectedGlobe?['guid'] ??
+          '',
+      'deviceExternalId': _registeredDevice?['deviceExternalId']?.toString() ??
+          _selectedGlobe?['hardwareId'] ??
+          '',
+      'state': 'configured',
+      'wifiNetwork': _selectedWifi,
     });
   }
 
@@ -208,6 +344,7 @@ class _AddGlobeScreenState extends State<AddGlobeScreen> {
     }
   }
 }
+
 class _SearchingView extends StatelessWidget {
   const _SearchingView({super.key});
 
@@ -243,7 +380,7 @@ class _SearchingView extends StatelessWidget {
 class _FoundView extends StatelessWidget {
   final List<Map<String, String>> globes;
   final bool Function(String) isAlreadyAdded;
-  final void Function(Map<String, String>) onAdd;
+  final Future<void> Function(Map<String, String>) onAdd;
   final VoidCallback onRescan;
 
   const _FoundView({
@@ -274,7 +411,7 @@ class _FoundView extends StatelessWidget {
             child: ListView.separated(
               itemCount: globes.length,
               separatorBuilder: (_, __) =>
-              const Divider(height: 1, color: Color(0xFFF1F5F9)),
+                  const Divider(height: 1, color: Color(0xFFF1F5F9)),
               itemBuilder: (context, index) {
                 final globe = globes[index];
                 final hardwareId = globe['hardwareId']!;
@@ -320,9 +457,11 @@ class _FoundView extends StatelessWidget {
                       alreadyAdded
                           ? _AddedBadge()
                           : _PillButton(
-                        label: 'Add',
-                        onPressed: () => onAdd(globe),
-                      ),
+                              label: 'Add',
+                              onPressed: () {
+                                onAdd(globe);
+                              },
+                            ),
                     ],
                   ),
                 );
@@ -388,7 +527,7 @@ class _ConfigureFormView extends StatelessWidget {
               controller: globeNameCtrl,
               hintText: 'Enter a name for your globe',
               validator: (v) =>
-              (v == null || v.trim().isEmpty) ? 'Name is required' : null,
+                  (v == null || v.trim().isEmpty) ? 'Name is required' : null,
             ),
             const SizedBox(height: 24),
             const Text(
@@ -424,7 +563,7 @@ class _ConfigureFormView extends StatelessWidget {
                 onPressed: onToggleObscure,
               ),
               validator: (v) =>
-              (v == null || v.isEmpty) ? 'Password is required' : null,
+                  (v == null || v.isEmpty) ? 'Password is required' : null,
             ),
             const SizedBox(height: 40),
             SizedBox(
@@ -585,7 +724,7 @@ class _StyledTextFormField extends StatelessWidget {
         filled: true,
         fillColor: const Color(0xFFF8FAFC),
         contentPadding:
-        const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
@@ -625,7 +764,7 @@ class _StyledDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return DropdownButtonFormField<String>(
-      value: value,
+      initialValue: value,
       onChanged: onChanged,
       style: const TextStyle(fontSize: 14, color: Color(0xFF1E293B)),
       icon: const Icon(Icons.keyboard_arrow_down_rounded,
@@ -634,7 +773,7 @@ class _StyledDropdown extends StatelessWidget {
         filled: true,
         fillColor: const Color(0xFFF8FAFC),
         contentPadding:
-        const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
           borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
