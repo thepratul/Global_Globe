@@ -57,12 +57,25 @@ class AuthService {
     if (_credentials != null) return;
     try {
       if (kIsWeb) {
+        if (!await _auth0Web.hasValidCredentials()) {
+          _credentials = null;
+          return;
+        }
         _credentials = await _auth0Web.onLoad(
           audience: _audience,
           scopes: {'openid', 'profile', 'email', 'offline_access'},
         );
       } else {
-        _credentials = await _auth0.credentialsManager.credentials();
+        final hasCredentials =
+            await _auth0.credentialsManager.hasValidCredentials(minTtl: 60);
+        if (!hasCredentials) {
+          _credentials = null;
+          return;
+        }
+        _credentials = await _auth0.credentialsManager.credentials(
+          minTtl: 60,
+          scopes: {'openid', 'profile', 'email', 'offline_access'},
+        );
       }
     } catch (e) {
       _credentials = null;
@@ -227,7 +240,7 @@ class AuthService {
         'username': email,
         'password': password,
         'realm': 'Username-Password-Authentication',
-        'scope': 'openid profile email',
+        'scope': 'openid profile email offline_access',
       }),
     );
 
