@@ -33,7 +33,7 @@ android {
         manifestPlaceholders.putAll(
             mapOf(
                 "auth0Domain" to "twoglobes.eu.auth0.com",
-                "auth0Scheme" to "com.example.global_globe"
+                "auth0Scheme" to "com.example.globalglobe"
             )
         )
     }

@@ -1,5 +1,6 @@
-import 'package:flutter/material.dart';
 import 'package:email_validator/email_validator.dart';
+import 'package:flutter/material.dart';
+
 import '../services/auth_service.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/custom_text_field.dart';
@@ -13,53 +14,40 @@ class ForgotPasswordScreen extends StatefulWidget {
 
 class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final AuthService _authService = AuthService();
+  final _emailCtrl = TextEditingController();
+  final _authService = AuthService();
+
   bool _isLoading = false;
-  bool _emailSent = false;
-  String? _errorMessage;
+  String? _message;
+  bool _isSuccess = false;
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _emailCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _handleSubmit() async {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _sendReset() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
 
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
-      _emailSent = false;
+      _message = null;
+      _isSuccess = false;
     });
 
-    try {
-      final success = await _authService.requestPasswordReset(
-        _emailController.text.trim(),
-      );
+    final success = await _authService.requestPasswordReset(
+      _emailCtrl.text.trim(),
+    );
 
-      if (mounted) {
-        if (success) {
-          setState(() {
-            _emailSent = true;
-            _isLoading = false;
-          });
-        } else {
-          setState(() {
-            _errorMessage = 'Failed to send reset email. Please try again.';
-            _isLoading = false;
-          });
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'Error: ${e.toString()}';
-          _isLoading = false;
-        });
-      }
-    }
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      _isSuccess = success;
+      _message = success
+          ? 'Password reset email sent. Check your inbox.'
+          : 'Could not send reset email. Try again.';
+    });
   }
 
   @override
@@ -69,116 +57,55 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: Colors.grey.shade800),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        foregroundColor: Colors.grey.shade800,
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Forgot Password',
+                  'Reset password',
                   style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.bold,
                     color: Colors.grey.shade800,
                   ),
                 ),
-                const SizedBox(height: 32),
-                // Error Message
-                if (_errorMessage != null)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.red.shade200),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _errorMessage!,
-                            style: TextStyle(
-                              color: Colors.red.shade700,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                // Success Message
-                if (_emailSent)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.green.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.green.shade200),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_circle, color: Colors.green.shade700, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'An email has been sent to reset your password',
-                            style: TextStyle(
-                              color: Colors.green.shade700,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                // Email Field
+                const SizedBox(height: 8),
+                Text(
+                  'Enter your email and Auth0 will send a reset link.',
+                  style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 24),
+                if (_message != null) ...[
+                  _ResetMessage(message: _message!, isSuccess: _isSuccess),
+                  const SizedBox(height: 16),
+                ],
                 CustomTextField(
-                  controller: _emailController,
+                  controller: _emailCtrl,
                   labelText: 'Email',
-                  hintText: 'Enter your email',
+                  hintText: 'name@example.com',
                   keyboardType: TextInputType.emailAddress,
                   prefixIcon: Icons.email_outlined,
                   validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your email';
-                    }
-                    if (!EmailValidator.validate(value)) {
-                      return 'Please enter a valid email';
+                    final email = value?.trim() ?? '';
+                    if (email.isEmpty) return 'Email is required';
+                    if (!EmailValidator.validate(email)) {
+                      return 'Enter a valid email';
                     }
                     return null;
                   },
                 ),
-                const SizedBox(height: 32),
-                // Submit Button
+                const SizedBox(height: 24),
                 CustomButton(
-                  text: 'Submit',
-                  onPressed: _isLoading ? null : _handleSubmit,
+                  text: 'Send reset email',
+                  onPressed: _isLoading ? null : _sendReset,
                   isLoading: _isLoading,
                   backgroundColor: const Color(0xFF8C4BFF),
-                ),
-                const SizedBox(height: 16),
-                // Back to Login
-                TextButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: Text(
-                    'Back to Login',
-                    style: TextStyle(
-                      color: Colors.blue.shade600,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
                 ),
               ],
             ),
@@ -189,3 +116,26 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
   }
 }
 
+class _ResetMessage extends StatelessWidget {
+  final String message;
+  final bool isSuccess;
+
+  const _ResetMessage({required this.message, required this.isSuccess});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isSuccess ? Colors.green : Colors.red;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.shade200),
+      ),
+      child: Text(
+        message,
+        style: TextStyle(color: color.shade700, fontSize: 14),
+      ),
+    );
+  }
+}

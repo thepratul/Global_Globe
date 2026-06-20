@@ -14,6 +14,10 @@ dependencies:
   http: ^1.1.0
   email_validator: ^2.1.17
   shared_preferences: ^2.2.2
+  wifi_scan: ^0.4.1+2
+  wifi_iot: ^0.3.19+2
+  permission_handler: ^12.0.1
+
 
 dev_dependencies:
   flutter_test:

@@ -1,11 +1,12 @@
-import 'package:flutter/material.dart';
 import 'package:email_validator/email_validator.dart';
+import 'package:flutter/material.dart';
+
 import '../services/auth_service.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/custom_text_field.dart';
-import 'signup_screen.dart';
-import 'forgot_password_screen.dart';
 import 'dashboard_screen.dart';
+import 'forgot_password_screen.dart';
+import 'signup_screen.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -14,136 +15,103 @@ class LoginScreen extends StatefulWidget {
   State<LoginScreen> createState() => _LoginScreenState();
 }
 
-class _LoginScreenState extends State<LoginScreen> {
+class _LoginScreenState extends State<LoginScreen> with WidgetsBindingObserver {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final AuthService _authService = AuthService();
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  final _authService = AuthService();
+
   bool _isLoading = false;
   bool _obscurePassword = true;
-  String? _errorMessage;
+  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _authService.initialize();
+    WidgetsBinding.instance.addObserver(this);
+    _restoreExistingSession();
   }
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _passwordController.dispose();
+    WidgetsBinding.instance.removeObserver(this);
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _handleLogin() async {
-    // Validate form first
-    if (!_formKey.currentState!.validate()) {
-      return;
-    }
-
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
-    try {
-      final success = await _authService.loginWithEmailPassword(
-        _emailController.text.trim(),
-        _passwordController.text,
-      );
-      if (success && mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const DashboardScreen()),
-        );
-      } else if (mounted) {
-        setState(() {
-          _errorMessage = 'Login failed. Please check your credentials.';
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        String errorMsg = 'Login error: ${e.toString()}';
-        
-        // Make error messages more user-friendly
-        if (e.toString().contains('invalid_grant') || 
-            e.toString().contains('Wrong email or password') ||
-            e.toString().contains('Invalid email or password')) {
-          errorMsg = 'Invalid email or password. Please try again.';
-        } else if (e.toString().contains('user_not_found')) {
-          errorMsg = 'No account found with this email. Please register first.';
-        } else if (e.toString().contains('too_many_attempts')) {
-          errorMsg = 'Too many login attempts. Please try again later.';
-        } else if (e.toString().contains('SocketException') || 
-                   e.toString().contains('Failed host lookup')) {
-          errorMsg = 'Network error. Please check your internet connection.';
-        }
-        
-        setState(() {
-          _errorMessage = errorMsg;
-          _isLoading = false;
-        });
-      }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _restoreExistingSession();
     }
   }
 
-  Future<void> _handleUniversalLogin() async {
+  Future<void> _restoreExistingSession() async {
+    await _authService.initialize();
+    if (!mounted || !_authService.isLoggedIn) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(builder: (_) => const DashboardScreen()),
+    );
+  }
+
+  Future<void> _completeLogin(Future<bool> Function() loginAction) async {
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
+      _error = null;
     });
 
     try {
-      final success = await _authService.login();
-      if (success && mounted) {
+      final success = await loginAction();
+      if (!mounted) return;
+
+      if (success) {
         Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const DashboardScreen()),
+          MaterialPageRoute(builder: (_) => const DashboardScreen()),
         );
-      } else if (mounted) {
+      } else {
         setState(() {
-          _errorMessage = 'Login cancelled or failed';
+          _error = 'Sign in was cancelled or failed.';
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'Login error: ${e.toString()}';
-          _isLoading = false;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _error = _friendlyLoginError(e);
+        _isLoading = false;
+      });
     }
   }
 
-  Future<void> _handleGoogleLogin() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
+  Future<void> _loginWithEmail() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    await _completeLogin(
+      () => _authService.loginWithEmailPassword(
+        _emailCtrl.text.trim(),
+        _passwordCtrl.text,
+      ),
+    );
+  }
 
-    try {
-      // Auth0 Universal Login with Google connection
-      // The connection name should match your Auth0 dashboard
-      final success = await _authService.login();
-      if (success && mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (context) => const DashboardScreen()),
-        );
-      } else if (mounted) {
-        setState(() {
-          _errorMessage = 'Google login cancelled or failed';
-          _isLoading = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'Google login error: ${e.toString()}';
-          _isLoading = false;
-        });
-      }
+  Future<void> _loginWithGoogle() async {
+    await _completeLogin(_authService.loginWithGoogle);
+  }
+
+  String _friendlyLoginError(Object error) {
+    final raw = error.toString();
+    if (raw.contains('invalid_grant') ||
+        raw.contains('Wrong email or password') ||
+        raw.contains('Invalid email or password')) {
+      return 'Invalid email or password.';
     }
+    if (raw.contains('too_many_attempts')) {
+      return 'Too many attempts. Try again later.';
+    }
+    if (raw.contains('SocketException') || raw.contains('Failed host lookup')) {
+      return 'Network error. Check your connection.';
+    }
+    return raw.replaceFirst('Exception: ', '');
   }
 
   @override
@@ -151,180 +119,114 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       backgroundColor: Colors.white,
       body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const SizedBox(height: 60),
-                // Logo and Title
-                Column(
-                  children: [
-                    Container(
-                      width: 120,
-                      height: 120,
-                      decoration: BoxDecoration(
-                        color: Colors.blue.shade50,
-                        borderRadius: BorderRadius.circular(60),
-                      ),
-                      child: Icon(
-                        Icons.public,
-                        size: 60,
-                        color: Colors.blue.shade600,
-                      ),
-                    ),
-                    const SizedBox(height: 24),
-                    Text(
-                      'Twoglobes',
-                      style: TextStyle(
-                        fontSize: 32,
-                        fontWeight: FontWeight.bold,
-                        color: Colors.blue.shade800,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'IoT Device Management',
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: Colors.grey.shade600,
-                      ),
-                    ),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Form(
+              key: _formKey,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _AuthHeader(title: 'Sign in'),
+                  const SizedBox(height: 28),
+                  if (_error != null) ...[
+                    _AuthMessage(message: _error!, isError: true),
+                    const SizedBox(height: 16),
                   ],
-                ),
-                const SizedBox(height: 48),
-                // Title
-                Text(
-                  'Sign in or Register',
-                  style: TextStyle(
-                    fontSize: 28,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.grey.shade800,
-                  ),
-                ),
-                const SizedBox(height: 32),
-                // Error Message
-                if (_errorMessage != null)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.red.shade200),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _errorMessage!,
-                            style: TextStyle(
-                              color: Colors.red.shade700,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                // Email Field
-                CustomTextField(
-                  controller: _emailController,
-                  labelText: 'Email',
-                  hintText: 'Enter your email',
-                  keyboardType: TextInputType.emailAddress,
-                  prefixIcon: Icons.email_outlined,
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your email';
-                    }
-                    if (!EmailValidator.validate(value)) {
-                      return 'Please enter a valid email';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                // Password Field
-                CustomTextField(
-                  controller: _passwordController,
-                  labelText: 'Password',
-                  hintText: 'Enter your password',
-                  obscureText: _obscurePassword,
-                  prefixIcon: Icons.lock_outlined,
-                  suffixIcon: IconButton(
-                    icon: Icon(
-                      _obscurePassword ? Icons.visibility : Icons.visibility_off,
-                    ),
-                    onPressed: () {
-                      setState(() {
-                        _obscurePassword = !_obscurePassword;
-                      });
+                  CustomTextField(
+                    controller: _emailCtrl,
+                    labelText: 'Email',
+                    hintText: 'name@example.com',
+                    keyboardType: TextInputType.emailAddress,
+                    prefixIcon: Icons.email_outlined,
+                    validator: (value) {
+                      final email = value?.trim() ?? '';
+                      if (email.isEmpty) return 'Email is required';
+                      if (!EmailValidator.validate(email)) {
+                        return 'Enter a valid email';
+                      }
+                      return null;
                     },
                   ),
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your password';
-                    }
-                    if (value.length < 6) {
-                      return 'Password must be at least 6 characters';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 24),
-                // Login Button
-                CustomButton(
-                  text: 'Login',
-                  onPressed: _isLoading ? null : _handleLogin,
-                  isLoading: _isLoading,
-                  backgroundColor: const Color(0xFF8C4BFF),
-                ),
-                const SizedBox(height: 16),
-                // Google Login Button
-                CustomButton(
-                  text: 'Sign in with Google',
-                  onPressed: _isLoading ? null : _handleGoogleLogin,
-                  isLoading: false,
-                  icon: Icons.g_mobiledata,
-                  backgroundColor: Colors.white,
-                  textColor: Colors.grey.shade700,
-                ),
-                const SizedBox(height: 16),
-                // Register Button
-                CustomButton(
-                  text: 'Register New Account',
-                  onPressed: _isLoading
-                      ? null
-                      : () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) => const SignupScreen(),
-                            ),
-                          );
-                        },
-                  backgroundColor: const Color(0xFF8C4BFF),
-                ),
-                const SizedBox(height: 16),
-                // Forgot Password Button
-                CustomButton(
-                  text: 'Forgot Password',
-                  onPressed: _isLoading
-                      ? null
-                      : () {
-                          Navigator.of(context).push(
-                            MaterialPageRoute(
-                              builder: (context) => const ForgotPasswordScreen(),
-                            ),
-                          );
-                        },
-                  backgroundColor: const Color(0xFF8C4BFF),
-                ),
-              ],
+                  const SizedBox(height: 16),
+                  CustomTextField(
+                    controller: _passwordCtrl,
+                    labelText: 'Password',
+                    hintText: 'Enter your password',
+                    obscureText: _obscurePassword,
+                    prefixIcon: Icons.lock_outline,
+                    suffixIcon: IconButton(
+                      icon: Icon(
+                        _obscurePassword
+                            ? Icons.visibility_off
+                            : Icons.visibility,
+                      ),
+                      onPressed: () {
+                        setState(() => _obscurePassword = !_obscurePassword);
+                      },
+                    ),
+                    validator: (value) {
+                      if ((value ?? '').isEmpty) {
+                        return 'Password is required';
+                      }
+                      return null;
+                    },
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      onPressed: _isLoading
+                          ? null
+                          : () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const ForgotPasswordScreen(),
+                                ),
+                              );
+                            },
+                      child: const Text('Forgot password?'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  CustomButton(
+                    text: 'Sign in',
+                    onPressed: _isLoading ? null : _loginWithEmail,
+                    isLoading: _isLoading,
+                    backgroundColor: const Color(0xFF8C4BFF),
+                  ),
+                  const SizedBox(height: 14),
+                  CustomButton(
+                    text: 'Sign in with Google',
+                    onPressed: _isLoading ? null : _loginWithGoogle,
+                    icon: Icons.g_mobiledata,
+                    backgroundColor: Colors.white,
+                    textColor: Colors.grey.shade800,
+                  ),
+                  const SizedBox(height: 22),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        'New to Twoglobes?',
+                        style: TextStyle(color: Colors.grey.shade700),
+                      ),
+                      TextButton(
+                        onPressed: _isLoading
+                            ? null
+                            : () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute(
+                                    builder: (_) => const SignupScreen(),
+                                  ),
+                                );
+                              },
+                        child: const Text('Create account'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -333,3 +235,79 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 }
 
+class _AuthHeader extends StatelessWidget {
+  final String title;
+
+  const _AuthHeader({required this.title});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Container(
+          width: 104,
+          height: 104,
+          decoration: BoxDecoration(
+            color: Colors.blue.shade50,
+            shape: BoxShape.circle,
+          ),
+          child: Icon(Icons.public, size: 54, color: Colors.blue.shade600),
+        ),
+        const SizedBox(height: 22),
+        Text(
+          'Twoglobes',
+          style: TextStyle(
+            fontSize: 32,
+            fontWeight: FontWeight.bold,
+            color: Colors.blue.shade800,
+          ),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          title,
+          style: TextStyle(
+            fontSize: 24,
+            fontWeight: FontWeight.w700,
+            color: Colors.grey.shade800,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AuthMessage extends StatelessWidget {
+  final String message;
+  final bool isError;
+
+  const _AuthMessage({required this.message, required this.isError});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isError ? Colors.red : Colors.green;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.shade200),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            isError ? Icons.error_outline : Icons.check_circle_outline,
+            color: color.shade700,
+            size: 20,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(color: color.shade700, fontSize: 14),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

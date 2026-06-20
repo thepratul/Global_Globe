@@ -1,10 +1,10 @@
-import 'package:flutter/material.dart';
 import 'package:email_validator/email_validator.dart';
+import 'package:flutter/material.dart';
+
 import '../services/auth_service.dart';
 import '../widgets/custom_button.dart';
 import '../widgets/custom_text_field.dart';
 import 'login_screen.dart';
-import 'dashboard_screen.dart';
 
 class SignupScreen extends StatefulWidget {
   const SignupScreen({super.key});
@@ -15,104 +15,52 @@ class SignupScreen extends StatefulWidget {
 
 class _SignupScreenState extends State<SignupScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
-  final _nameController = TextEditingController();
-  final _surnameController = TextEditingController();
-  final _dateOfBirthController = TextEditingController();
-  final _passwordController = TextEditingController();
-  final _repeatPasswordController = TextEditingController();
-  final AuthService _authService = AuthService();
+  final _firstNameCtrl = TextEditingController();
+  final _lastNameCtrl = TextEditingController();
+  final _emailCtrl = TextEditingController();
+  final _passwordCtrl = TextEditingController();
+  final _confirmPasswordCtrl = TextEditingController();
+  final _authService = AuthService();
+
   bool _isLoading = false;
   bool _obscurePassword = true;
-  bool _obscureRepeatPassword = true;
-  String? _errorMessage;
-  String? _successMessage;
+  bool _obscureConfirmPassword = true;
+  String? _message;
+  bool _isSuccess = false;
 
   @override
   void dispose() {
-    _emailController.dispose();
-    _nameController.dispose();
-    _surnameController.dispose();
-    _dateOfBirthController.dispose();
-    _passwordController.dispose();
-    _repeatPasswordController.dispose();
+    _firstNameCtrl.dispose();
+    _lastNameCtrl.dispose();
+    _emailCtrl.dispose();
+    _passwordCtrl.dispose();
+    _confirmPasswordCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _selectDate() async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now().subtract(const Duration(days: 365 * 18)),
-      firstDate: DateTime(1900),
-      lastDate: DateTime.now(),
-      builder: (context, child) {
-        return Theme(
-          data: Theme.of(context).copyWith(
-            colorScheme: ColorScheme.light(
-              primary: Colors.blue.shade600,
-              onPrimary: Colors.white,
-            ),
-          ),
-          child: child!,
-        );
-      },
-    );
-    if (picked != null) {
-      setState(() {
-        _dateOfBirthController.text =
-            '${picked.day}/${picked.month}/${picked.year}';
-      });
-    }
-  }
-
-  Future<void> _handleSubmit() async {
-    if (!_formKey.currentState!.validate()) return;
+  Future<void> _createAccount() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
 
     setState(() {
       _isLoading = true;
-      _errorMessage = null;
-      _successMessage = null;
+      _message = null;
+      _isSuccess = false;
     });
 
-    try {
-      final result = await _authService.register(
-        email: _emailController.text.trim(),
-        password: _passwordController.text,
-        name: _nameController.text.trim(),
-        surname: _surnameController.text.trim(),
-      );
+    final result = await _authService.register(
+      email: _emailCtrl.text.trim(),
+      password: _passwordCtrl.text,
+      name: _firstNameCtrl.text.trim(),
+      surname: _lastNameCtrl.text.trim(),
+    );
 
-      if (mounted) {
-        if (result['success'] == true) {
-          setState(() {
-            _successMessage =
-                result['message'] ?? 'Account created successfully! Please log in.';
-            _isLoading = false;
-          });
-          // After a short delay, go back to Login screen where user will
-          // authenticate via Universal Login.
-          await Future.delayed(const Duration(seconds: 1));
-          if (mounted) {
-            Navigator.of(context).pushAndRemoveUntil(
-              MaterialPageRoute(builder: (context) => const LoginScreen()),
-              (route) => false,
-            );
-          }
-        } else {
-          setState(() {
-            _errorMessage = result['message'] ?? 'Registration failed';
-            _isLoading = false;
-          });
-        }
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _errorMessage = 'Registration error: ${e.toString()}';
-          _isLoading = false;
-        });
-      }
-    }
+    if (!mounted) return;
+    setState(() {
+      _isLoading = false;
+      _isSuccess = result['success'] == true;
+      _message = result['message']?.toString() ??
+          (_isSuccess ? 'Account created.' : 'Registration failed.');
+    });
   }
 
   @override
@@ -122,220 +70,145 @@ class _SignupScreenState extends State<SignupScreen> {
       appBar: AppBar(
         backgroundColor: Colors.white,
         elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: Colors.grey.shade800),
-          onPressed: () => Navigator.of(context).pop(),
-        ),
+        foregroundColor: Colors.grey.shade800,
       ),
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24.0),
+          padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
           child: Form(
             key: _formKey,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
-                  'Register',
+                  'Create account',
                   style: TextStyle(
                     fontSize: 28,
                     fontWeight: FontWeight.bold,
                     color: Colors.grey.shade800,
                   ),
                 ),
-                const SizedBox(height: 32),
-                // Error Message
-                if (_errorMessage != null)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.red.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.red.shade200),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.error_outline, color: Colors.red.shade700, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _errorMessage!,
-                            style: TextStyle(
-                              color: Colors.red.shade700,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                // Success Message
-                if (_successMessage != null)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 16),
-                    decoration: BoxDecoration(
-                      color: Colors.green.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.green.shade200),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.check_circle, color: Colors.green.shade700, size: 20),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            _successMessage!,
-                            style: TextStyle(
-                              color: Colors.green.shade700,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                // Email Field
+                const SizedBox(height: 8),
+                Text(
+                  'Use your email or continue later with Google sign-in.',
+                  style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                ),
+                const SizedBox(height: 24),
+                if (_message != null) ...[
+                  _InlineMessage(message: _message!, isSuccess: _isSuccess),
+                  const SizedBox(height: 16),
+                ],
                 CustomTextField(
-                  controller: _emailController,
+                  controller: _firstNameCtrl,
+                  labelText: 'First name',
+                  hintText: 'Enter first name',
+                  prefixIcon: Icons.person_outline,
+                  validator: (value) {
+                    if ((value ?? '').trim().isEmpty) {
+                      return 'First name is required';
+                    }
+                    return null;
+                  },
+                ),
+                const SizedBox(height: 16),
+                CustomTextField(
+                  controller: _lastNameCtrl,
+                  labelText: 'Last name',
+                  hintText: 'Enter last name',
+                  prefixIcon: Icons.person_outline,
+                ),
+                const SizedBox(height: 16),
+                CustomTextField(
+                  controller: _emailCtrl,
                   labelText: 'Email',
-                  hintText: 'Enter your email',
+                  hintText: 'name@example.com',
                   keyboardType: TextInputType.emailAddress,
                   prefixIcon: Icons.email_outlined,
                   validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your email';
-                    }
-                    if (!EmailValidator.validate(value)) {
-                      return 'Please enter a valid email';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                // Name Field
-                CustomTextField(
-                  controller: _nameController,
-                  labelText: 'Name',
-                  hintText: 'Enter your name',
-                  prefixIcon: Icons.person_outline,
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your name';
+                    final email = value?.trim() ?? '';
+                    if (email.isEmpty) return 'Email is required';
+                    if (!EmailValidator.validate(email)) {
+                      return 'Enter a valid email';
                     }
                     return null;
                   },
                 ),
                 const SizedBox(height: 16),
-                // Surname Field
                 CustomTextField(
-                  controller: _surnameController,
-                  labelText: 'Surname',
-                  hintText: 'Enter your surname',
-                  prefixIcon: Icons.person_outline,
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your surname';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                // Date of Birth Field
-                CustomTextField(
-                  controller: _dateOfBirthController,
-                  labelText: 'Date of Birth',
-                  hintText: 'Select your date of birth',
-                  prefixIcon: Icons.calendar_today,
-                  readOnly: true,
-                  onTap: _selectDate,
-                  validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please select your date of birth';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 16),
-                // Password Field
-                CustomTextField(
-                  controller: _passwordController,
+                  controller: _passwordCtrl,
                   labelText: 'Password',
-                  hintText: 'Enter your password',
+                  hintText: 'Create a password',
                   obscureText: _obscurePassword,
-                  prefixIcon: Icons.lock_outlined,
+                  prefixIcon: Icons.lock_outline,
                   suffixIcon: IconButton(
                     icon: Icon(
-                      _obscurePassword ? Icons.visibility : Icons.visibility_off,
+                      _obscurePassword
+                          ? Icons.visibility_off
+                          : Icons.visibility,
                     ),
                     onPressed: () {
-                      setState(() {
-                        _obscurePassword = !_obscurePassword;
-                      });
+                      setState(() => _obscurePassword = !_obscurePassword);
                     },
                   ),
                   validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please enter your password';
-                    }
-                    if (value.length < 6) {
-                      return 'Password must be at least 6 characters';
+                    final password = value ?? '';
+                    if (password.isEmpty) return 'Password is required';
+                    if (password.length < 8) {
+                      return 'Use at least 8 characters';
                     }
                     return null;
                   },
                 ),
                 const SizedBox(height: 16),
-                // Repeat Password Field
                 CustomTextField(
-                  controller: _repeatPasswordController,
-                  labelText: 'Repeat Password',
-                  hintText: 'Repeat your password',
-                  obscureText: _obscureRepeatPassword,
-                  prefixIcon: Icons.lock_outlined,
+                  controller: _confirmPasswordCtrl,
+                  labelText: 'Confirm password',
+                  hintText: 'Repeat password',
+                  obscureText: _obscureConfirmPassword,
+                  prefixIcon: Icons.lock_outline,
                   suffixIcon: IconButton(
                     icon: Icon(
-                      _obscureRepeatPassword ? Icons.visibility : Icons.visibility_off,
+                      _obscureConfirmPassword
+                          ? Icons.visibility_off
+                          : Icons.visibility,
                     ),
                     onPressed: () {
-                      setState(() {
-                        _obscureRepeatPassword = !_obscureRepeatPassword;
-                      });
+                      setState(
+                        () =>
+                            _obscureConfirmPassword = !_obscureConfirmPassword,
+                      );
                     },
                   ),
                   validator: (value) {
-                    if (value == null || value.isEmpty) {
-                      return 'Please repeat your password';
+                    if ((value ?? '').isEmpty) {
+                      return 'Confirm your password';
                     }
-                    if (value != _passwordController.text) {
+                    if (value != _passwordCtrl.text) {
                       return 'Passwords do not match';
                     }
                     return null;
                   },
                 ),
-                const SizedBox(height: 32),
-                // Submit Button
+                const SizedBox(height: 24),
                 CustomButton(
-                  text: 'Submit',
-                  onPressed: _isLoading ? null : _handleSubmit,
+                  text: 'Create account',
+                  onPressed: _isLoading ? null : _createAccount,
                   isLoading: _isLoading,
                   backgroundColor: const Color(0xFF8C4BFF),
                 ),
                 const SizedBox(height: 16),
-                // Back to Login
                 TextButton(
-                  onPressed: () {
-                    Navigator.of(context).pushReplacement(
-                      MaterialPageRoute(builder: (context) => const LoginScreen()),
-                    );
-                  },
-                  child: Text(
-                    'Already have an account? Sign in',
-                    style: TextStyle(
-                      color: Colors.blue.shade600,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                  onPressed: _isLoading
+                      ? null
+                      : () {
+                          Navigator.of(context).pushAndRemoveUntil(
+                            MaterialPageRoute(
+                              builder: (_) => const LoginScreen(),
+                            ),
+                            (route) => false,
+                          );
+                        },
+                  child: const Text('Back to sign in'),
                 ),
               ],
             ),
@@ -346,3 +219,26 @@ class _SignupScreenState extends State<SignupScreen> {
   }
 }
 
+class _InlineMessage extends StatelessWidget {
+  final String message;
+  final bool isSuccess;
+
+  const _InlineMessage({required this.message, required this.isSuccess});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = isSuccess ? Colors.green : Colors.red;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: color.shade50,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: color.shade200),
+      ),
+      child: Text(
+        message,
+        style: TextStyle(color: color.shade700, fontSize: 14),
+      ),
+    );
+  }
+}
